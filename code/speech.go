@@ -31,9 +31,10 @@ import (
 // runs out of time, Alexa's built-in voice speaks instead.
 
 const (
-	speechTimeout = 3 * time.Second
-	audioURLTTL   = 10 * time.Minute
-	minChunk      = 40 // runes; shorter sentences are joined to the next one
+	fixedTimeout = 3 * time.Second // answers may use what is left of answerBudget
+	audioURLTTL  = 10 * time.Minute
+	minChunk     = 40 // runes; shorter sentences are joined to the next one
+	longChunk    = 80 // runes; longer sentences are also cut at commas
 )
 
 var (
@@ -151,8 +152,11 @@ func speechSSML(ctx context.Context, text, key string, reuse bool) string {
 }
 
 func audioURL(ctx context.Context, text, key string, reuse bool) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, speechTimeout)
-	defer cancel()
+	if reuse {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, fixedTimeout)
+		defer cancel()
+	}
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
@@ -199,7 +203,8 @@ func synthesizeAll(ctx context.Context, api speechAPI, text string) ([]byte, err
 	return bytes.Join(audio, nil), nil
 }
 
-// splitSentences cuts text after sentence ends. Short words before the period
+// splitSentences cuts text after sentence ends, and long sentences (such as
+// lists) after commas, since Polly takes longer the longer the text. Short words before the period
 // don't count, so abbreviations like "Sr." or "EE. UU." stay whole.
 func splitSentences(text string) []string {
 	var chunks []string
@@ -209,7 +214,8 @@ func splitSentences(text string) []string {
 		cur = append(cur, w)
 		n := utf8.RuneCountInString(w)
 		size += n + 1
-		if size >= minChunk && n > 4 && strings.ContainsAny(w[len(w)-1:], ".!?") {
+		last := w[len(w)-1:]
+		if size >= minChunk && n > 4 && strings.Contains(".!?", last) || size >= longChunk && strings.Contains(",;:", last) {
 			chunks = append(chunks, strings.Join(cur, " "))
 			cur, size = nil, 0
 		}

@@ -134,6 +134,8 @@ func TestSplitSentences(t *testing.T) {
 			"Sí, señor. Mañana estará despejado en toda la ciudad.", "No necesitará paraguas."},
 		"El presidente de los actuales EE. UU. vive en la capital con el Sr. Pérez.": {
 			"El presidente de los actuales EE. UU. vive en la capital con el Sr. Pérez."},
+		"Los libros son la piedra filosofal, la cámara secreta, el prisionero de Azkaban, el cáliz de fuego, y otros más.": {
+			"Los libros son la piedra filosofal, la cámara secreta, el prisionero de Azkaban,", "el cáliz de fuego, y otros más."},
 		"": nil,
 	}
 	for in, want := range cases {
