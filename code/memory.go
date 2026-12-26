@@ -26,6 +26,7 @@ const (
 	memoryTTL     = 7 * 24 * time.Hour
 	memoryLimit   = 20 // past Q/A pairs given to Claude
 	memoryTimeout = time.Second
+	saveTimeout   = 500 * time.Millisecond
 )
 
 var (
@@ -151,8 +152,9 @@ func recall(ctx context.Context, user, session string) string {
 	return memoryPrompt(items)
 }
 
+// remember saves the answer even if the answer budget just ran out.
 func remember(ctx context.Context, user, session, q, a string) {
-	ctx, cancel := context.WithTimeout(ctx, memoryTimeout)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), saveTimeout)
 	defer cancel()
 	if err := saveMemory(ctx, user, session, q, a, time.Now()); err != nil {
 		log.Printf("memory save: %v", err)

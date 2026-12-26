@@ -9,3 +9,8 @@ location = {
   region  = "Región Metropolitana"
   country = "CL"
 }
+
+# Voice (optional): any Polly voice and engine; polly_voice = "" uses only alexa_voice.
+polly_voice  = "Andres"
+polly_engine = "generative"
+alexa_voice  = "Miguel"
