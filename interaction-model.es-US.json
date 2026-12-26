@@ -497,6 +497,30 @@
           ]
         },
         {
+          "name": "AMAZON.YesIntent",
+          "samples": [
+            "continúa",
+            "continúe",
+            "sí continúa",
+            "sí continúe",
+            "sigue",
+            "siga",
+            "sigue buscando",
+            "sí por favor",
+            "claro que sí"
+          ]
+        },
+        {
+          "name": "AMAZON.NoIntent",
+          "samples": [
+            "no continúes",
+            "no continúe",
+            "déjalo",
+            "olvídalo",
+            "no importa"
+          ]
+        },
+        {
           "name": "AMAZON.CancelIntent",
           "samples": []
         },

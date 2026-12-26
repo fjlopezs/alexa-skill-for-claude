@@ -46,12 +46,13 @@ resource "aws_lambda_function" "alfred" {
   handler       = "bootstrap"
   architectures = ["arm64"]
   memory_size   = 256
-  timeout       = 10 # Alexa gives up after ~8s
+  timeout       = 30 # Alexa gives up after ~8s; background answers may take longer
   filename      = var.lambda_zip
 
   environment {
     variables = {
       CLAUDE_MODEL     = var.claude_model
+      CLAUDE_EFFORT    = var.claude_effort
       API_KEY_PARAM    = var.api_key_param
       ALEXA_SKILL_ID   = var.alexa_skill_id
       DEFAULT_CITY     = var.default_city
