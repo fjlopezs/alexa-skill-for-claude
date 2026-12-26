@@ -60,6 +60,10 @@ resource "aws_lambda_function" "alfred" {
       LOCATION_CITY    = var.location.city
       LOCATION_REGION  = var.location.region
       LOCATION_COUNTRY = var.location.country
+      ALEXA_VOICE      = var.alexa_voice
+      POLLY_VOICE      = var.polly_voice
+      POLLY_ENGINE     = var.polly_engine
+      AUDIO_BUCKET     = local.use_polly ? aws_s3_bucket.audio[0].id : ""
     }
   }
 

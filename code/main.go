@@ -9,12 +9,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"html"
 	"log"
 	"math/rand/v2"
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/anthropics/anthropic-sdk-go/v2"
@@ -147,14 +147,6 @@ type Speech struct {
 	SSML string `json:"ssml"`
 }
 
-// ssml wraps text in Alfred's voice: Polly "Miguel" (es-US male), deep and slow.
-func ssml(text string) string {
-	return `<speak><voice name="Miguel"><prosody pitch="x-low" rate="90%">` +
-		html.EscapeString(text) + `</prosody></voice></speak>`
-}
-
-func voice(text string) Speech { return Speech{Type: "SSML", SSML: ssml(text)} }
-
 type Reprompt struct {
 	OutputSpeech Speech `json:"outputSpeech"`
 }
@@ -171,18 +163,21 @@ type Response struct {
 	Response          ResponseBody `json:"response"`
 }
 
-func speak(text string, end bool, attrs Attributes) Response {
+// speak says one of Alfred's fixed phrases.
+func speak(ctx context.Context, text string, end bool, attrs Attributes) Response {
+	return respond(ctx, fixedSSML(ctx, text), end, attrs)
+}
+
+func respond(ctx context.Context, speech string, end bool, attrs Attributes) Response {
 	r := Response{Version: "1.0", SessionAttributes: attrs, Response: ResponseBody{
-		OutputSpeech:     ptr(voice(text)),
+		OutputSpeech:     &Speech{Type: "SSML", SSML: speech},
 		ShouldEndSession: aws.Bool(end),
 	}}
 	if !end {
-		r.Response.Reprompt = &Reprompt{OutputSpeech: voice("¿Algo más?")}
+		r.Response.Reprompt = &Reprompt{OutputSpeech: Speech{Type: "SSML", SSML: fixedSSML(ctx, "¿Algo más?")}}
 	}
 	return r
 }
-
-func ptr[T any](v T) *T { return &v }
 
 // --- Claude ---
 
@@ -216,6 +211,9 @@ func systemPrompt(memory string) string {
 	return s + memory
 }
 
+// answerBudget covers memory, Claude and speech: Alexa gives up after ~8s.
+const answerBudget = 7 * time.Second
+
 const maxClaudeCalls = 3 // tool round trips must fit in Alexa's ~8s window
 
 func askClaude(ctx context.Context, question string, history []Turn, memory string) (string, error) {
@@ -223,9 +221,6 @@ func askClaude(ctx context.Context, question string, history []Turn, memory stri
 	if err != nil {
 		return "", fmt.Errorf("init client: %w", err)
 	}
-	// One deadline for the whole tool loop: Alexa gives up after ~8s.
-	ctx, cancel := context.WithTimeout(ctx, 7500*time.Millisecond)
-	defer cancel()
 	resp, err := runToolLoop(ctx, c, toMessages(history, question), memory)
 	if err != nil {
 		return "", err
@@ -390,7 +385,7 @@ func sendProgressive(ctx context.Context, ev Request) <-chan struct{} {
 		defer close(done)
 		body, _ := json.Marshal(map[string]any{
 			"header":    map[string]string{"requestId": ev.Request.RequestID},
-			"directive": map[string]string{"type": "VoicePlayer.Speak", "speech": ssml(phrase)},
+			"directive": map[string]string{"type": "VoicePlayer.Speak", "speech": fixedSSML(ctx, phrase)},
 		})
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, sys.APIEndpoint+"/v1/directives", bytes.NewReader(body))
 		if err != nil {
@@ -412,6 +407,8 @@ func sendProgressive(ctx context.Context, ev Request) <-chan struct{} {
 
 func handleQuestion(ctx context.Context, ev Request, q string, attrs Attributes) Response {
 	log.Printf("question: %q", q)
+	ctx, cancel := context.WithTimeout(ctx, answerBudget)
+	defer cancel()
 	progressive := sendProgressive(ctx, ev)
 	defer func() { <-progressive }() // final response must not overtake the filler
 	user := ev.Session.User.UserID
@@ -424,23 +421,25 @@ func handleQuestion(ctx context.Context, ev Request, q string, attrs Attributes)
 		switch {
 		case errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "Timeout"):
 			log.Printf("timeout: %v", err)
-			return speak("Disculpe, tardé demasiado pensando. ¿Puede repetir la pregunta de forma más corta?", false, attrs)
+			return speak(ctx, "Disculpe, tardé demasiado pensando. ¿Puede repetir la pregunta de forma más corta?", false, attrs)
 		case errors.As(err, &apierr) && apierr.StatusCode == 429:
-			return speak("Estoy recibiendo demasiadas peticiones. Inténtelo en un momento.", false, attrs)
+			return speak(ctx, "Estoy recibiendo demasiadas peticiones. Inténtelo en un momento.", false, attrs)
 		case errors.As(err, &apierr):
 			log.Printf("Claude API error %d (request %s): %v", apierr.StatusCode, apierr.RequestID, err)
-			return speak("Hubo un problema al consultar a Claude.", false, attrs)
+			return speak(ctx, "Hubo un problema al consultar a Claude.", false, attrs)
 		default:
 			log.Printf("Claude error: %v", err)
-			return speak("No pude conectarme con Claude.", false, attrs)
+			return speak(ctx, "No pude conectarme con Claude.", false, attrs)
 		}
 	}
-	remember(ctx, user, ev.Session.SessionID, q, answer)
+	var saved sync.WaitGroup
+	saved.Go(func() { remember(ctx, user, ev.Session.SessionID, q, answer) })
+	defer saved.Wait()
 	h := append(attrs.History, Turn{"user", q}, Turn{"assistant", answer})
 	if len(h) > 2*maxTurns {
 		h = h[len(h)-2*maxTurns:]
 	}
-	return speak(answer, false, Attributes{History: h})
+	return respond(ctx, answerSSML(ctx, answer), false, Attributes{History: h})
 }
 
 func handler(ctx context.Context, ev Request) (Response, error) {
@@ -456,14 +455,14 @@ func handler(ctx context.Context, ev Request) (Response, error) {
 
 	switch ev.Request.Type {
 	case "LaunchRequest":
-		return speak("A sus órdenes. ¿En qué puedo ayudarle?", false, Attributes{}), nil
+		return speak(ctx, "A sus órdenes. ¿En qué puedo ayudarle?", false, Attributes{}), nil
 	case "SessionEndedRequest":
 		r := ev.Request
 		log.Printf("session ended: locale=%s reason=%s error=%s %s", r.Locale, r.Reason, r.Error.Type, r.Error.Message)
 		return Response{Version: "1.0"}, nil
 	case "IntentRequest":
 	default:
-		return speak("No entendí eso.", false, attrs), nil
+		return speak(ctx, "No entendí eso.", false, attrs), nil
 	}
 
 	// Alexa strips the carrier phrase from AMAZON.SearchQuery; restore it so
@@ -471,7 +470,7 @@ func handler(ctx context.Context, ev Request) (Response, error) {
 	if prefix, ok := questionIntents[ev.Request.Intent.Name]; ok {
 		q := ev.Request.Intent.Slots["query"].Value
 		if q == "" {
-			return speak("¿Qué desea preguntarme?", false, attrs), nil
+			return speak(ctx, "¿Qué desea preguntarme?", false, attrs), nil
 		}
 		return handleQuestion(ctx, ev, prefix+" "+q, attrs), nil
 	}
@@ -483,26 +482,26 @@ func handler(ctx context.Context, ev Request) (Response, error) {
 	case "ChatIntent":
 		q := ev.Request.Intent.Slots["query"].Value
 		if q == "" {
-			return speak("¿Qué desea preguntarme?", false, attrs), nil
+			return speak(ctx, "¿Qué desea preguntarme?", false, attrs), nil
 		}
 		return handleQuestion(ctx, ev, q, attrs), nil
 	case "AskIntent":
 		// Carrier said alone ("pregunta", "alfred"): wait for the question
 		// instead of letting a slot-less intent like WeatherIntent win.
-		return speak("Dígame, señor.", false, attrs), nil
+		return speak(ctx, "Dígame, señor.", false, attrs), nil
 	case "AMAZON.StopIntent", "AMAZON.CancelIntent", "AMAZON.NavigateHomeIntent":
-		return speak("Hasta luego, señor.", true, Attributes{}), nil
+		return speak(ctx, "Hasta luego, señor.", true, Attributes{}), nil
 	case "AMAZON.HelpIntent":
-		return speak("Hágame cualquier pregunta, por ejemplo: pregunta cuál es la capital de Australia.", false, attrs), nil
+		return speak(ctx, "Hágame cualquier pregunta, por ejemplo: pregunta cuál es la capital de Australia.", false, attrs), nil
 	case "AMAZON.FallbackIntent":
-		return speak("No le entendí. Empiece con: pregunta, o dime, seguido de su duda.", false, attrs), nil
+		return speak(ctx, "No le entendí. Empiece con: pregunta, o dime, seguido de su duda.", false, attrs), nil
 	}
-	return speak("No entendí eso.", false, attrs), nil
+	return speak(ctx, "No entendí eso.", false, attrs), nil
 }
 
 // warmUp builds the AWS config and clients during Lambda INIT, which overlaps
 // with the cheap LaunchRequest, so the first question doesn't pay for SSM and
-// config loading. Failures are only logged: getClient/getDDB retry on demand.
+// config loading. Failures are only logged: getClient/getDDB/getSpeech retry on demand.
 func warmUp() {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
@@ -512,6 +511,11 @@ func warmUp() {
 	}
 	if _, err := getDDB(ctx); err != nil {
 		log.Printf("warm up dynamodb: %v", err)
+	}
+	if pollyVoice != "" {
+		if _, err := getSpeech(ctx); err != nil {
+			log.Printf("warm up speech: %v", err)
+		}
 	}
 	log.Printf("warm up done in %s", time.Since(start).Round(time.Millisecond))
 }

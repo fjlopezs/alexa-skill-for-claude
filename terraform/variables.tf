@@ -61,3 +61,26 @@ variable "timezone" {
   type        = string
   default     = "America/Santiago"
 }
+
+variable "alexa_voice" {
+  description = "Voice built into Alexa, used when polly_voice is empty or fails"
+  type        = string
+  default     = "Miguel"
+}
+
+variable "polly_voice" {
+  description = "Amazon Polly voice ID, e.g. Andres or Pedro (empty uses alexa_voice only)"
+  type        = string
+  default     = "Andres"
+}
+
+variable "polly_engine" {
+  description = "Polly engine; it must support polly_voice"
+  type        = string
+  default     = "generative"
+
+  validation {
+    condition     = contains(["standard", "neural", "long-form", "generative"], var.polly_engine)
+    error_message = "polly_engine must be standard, neural, long-form or generative."
+  }
+}

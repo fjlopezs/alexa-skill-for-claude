@@ -5,12 +5,12 @@
 [![CI](https://github.com/fjlopezs/asistente-alfred/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/fjlopezs/asistente-alfred/actions/workflows/test.yml)
 [![Coverage](https://github.com/fjlopezs/asistente-alfred/raw/badges/coverage.svg)](https://github.com/fjlopezs/asistente-alfred/actions/workflows/test.yml)
 
-Personal Alexa custom skill (invocation: "asistente alfred") that answers questions with Claude, in Spanish, with a deep male voice (Polly "Miguel").
+Personal Alexa custom skill (invocation: "asistente alfred") that answers questions with Claude, in Spanish, with a configurable voice (Amazon Polly "Andrés" by default).
 
 ## Layout
 
 - `code/` — Lambda handler (Go, `provided.al2023`, arm64). Claude via `anthropic-sdk-go`, weather tool backed by [Open-Meteo](https://open-meteo.com/) and Claude web search for current information.
-- `terraform/` — AWS resources (IAM role, Lambda, permission for Alexa, log group, DynamoDB memory table), managed with [OpenTofu](https://opentofu.org/) 1.13 (version pinned in `.opentofu-version`), AWS provider 6.73.
+- `terraform/` — AWS resources (IAM role, Lambda, permission for Alexa, log group, DynamoDB memory table, S3 speech audio bucket), managed with [OpenTofu](https://opentofu.org/) 1.13 (version pinned in `.opentofu-version`), AWS provider 6.73.
 - `interaction-model.es-MX.json`, `interaction-model.es-US.json` — Alexa interaction models (es-US is synced from es-MX).
 
 ## Setup
@@ -32,6 +32,16 @@ Personal Alexa custom skill (invocation: "asistente alfred") that answers questi
 | `LOCATION_CITY`, `LOCATION_REGION`, `LOCATION_COUNTRY` | Approximate location to localize web search (optional) |
 | `MEMORY_TABLE` | DynamoDB table for conversation memory (unset disables it) |
 | `TIMEZONE` | User's timezone, used to date past conversations |
+| `POLLY_VOICE` | Amazon Polly voice ID, e.g. `Andres` or `Pedro` (unset uses only `ALEXA_VOICE`) |
+| `POLLY_ENGINE` | Polly engine, must support the voice (default `generative`) |
+| `ALEXA_VOICE` | Voice built into Alexa, used as fallback (default `Miguel`) |
+| `AUDIO_BUCKET` | S3 bucket for the generated audio |
+
+## Voice
+
+Set `polly_voice`, `polly_engine` and `alexa_voice` in `terraform.tfvars` and run `make apply`; no code change is needed. See the [Polly voice list](https://docs.aws.amazon.com/polly/latest/dg/available-voices.html) for the engines each voice supports.
+
+Alexa can't use most Polly voices directly, so the Lambda generates an MP3, stores it in a private bucket and plays it through a presigned URL valid for 10 minutes. Answers are deleted after a day; fixed phrases are generated once per voice and reused. If Polly fails or there is no time left, Alfred answers with `ALEXA_VOICE`. Polly is billed per character (see [pricing](https://aws.amazon.com/polly/pricing/)).
 
 ## Memory
 
