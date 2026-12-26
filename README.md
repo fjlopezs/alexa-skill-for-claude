@@ -2,8 +2,8 @@
 
 # Asistente Alfred
 
-[![CI](https://github.com/fjlopezs/asistente-alfred/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/fjlopezs/asistente-alfred/actions/workflows/test.yml)
-[![Coverage](https://github.com/fjlopezs/asistente-alfred/raw/badges/coverage.svg)](https://github.com/fjlopezs/asistente-alfred/actions/workflows/test.yml)
+[![CI](https://github.com/fjlopezs/alexa-skill-for-claude/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/fjlopezs/alexa-skill-for-claude/actions/workflows/test.yml)
+[![Coverage](https://github.com/fjlopezs/alexa-skill-for-claude/raw/badges/coverage.svg)](https://github.com/fjlopezs/alexa-skill-for-claude/actions/workflows/test.yml)
 
 Personal Alexa custom skill (invocation: "asistente alfred") that answers questions with Claude, in Spanish, with a configurable voice (Amazon Polly "Andrés" by default).
 
