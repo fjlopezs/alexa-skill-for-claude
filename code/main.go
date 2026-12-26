@@ -253,7 +253,7 @@ func runToolLoop(
 ) (*anthropic.Message, error) {
 	params := anthropic.MessageNewParams{
 		Model:        anthropic.Model(model),
-		MaxTokens:    2000, // includes thinking; the prompt keeps answers short
+		MaxTokens:    8000, // includes thinking; time runs out first, and the prompt keeps answers short
 		System:       []anthropic.TextBlockParam{{Text: systemPrompt(memory, time.Now())}},
 		Thinking:     anthropic.ThinkingConfigParamUnion{OfAdaptive: &anthropic.ThinkingConfigAdaptiveParam{}},
 		OutputConfig: anthropic.OutputConfigParam{Effort: anthropic.OutputConfigEffort(effort)},
