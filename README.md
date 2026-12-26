@@ -43,6 +43,20 @@ Set `polly_voice`, `polly_engine` and `alexa_voice` in `terraform.tfvars` and ru
 
 Alexa can't use most Polly voices directly, so the Lambda generates an MP3, stores it in a private bucket and plays it through a presigned URL valid for 10 minutes. Answers are deleted after a day; fixed phrases are generated once per voice and reused. If Polly fails or there is no time left, Alfred answers with `ALEXA_VOICE`. Polly is billed per character (see [pricing](https://aws.amazon.com/polly/pricing/)).
 
+## i18n
+
+Alfred speaks only Spanish today, and each deployment serves one language: the code only logs the request's `locale`. To adapt it to another language:
+
+1. **Interaction model**: add the locale to the skill in the Alexa developer console, copy `interaction-model.es-MX.json` to `interaction-model.<locale>.json`, and rewrite the invocation name, sample utterances and `WeatherDay` values. Write what people actually say instead of translating word for word. Keep the intent names and the `query`, `city` and `day` slots, because the code uses them.
+2. **Question prefixes** (`code/main.go`): Alexa sends only the slot value, so `questionIntents` restores the words before it ("qué es" → "what is"). Each prefix must match its intent's samples. If you add or remove question intents, update the map too.
+3. **Prompt and phrases** (`code/main.go`): translate `system`, `systemPrompt`, `thinkingPhrases` and the fixed replies passed to `speak`, `respond` and `answerText`. State the answer language explicitly in `system`.
+4. **Memory** (`code/memory.go`): translate `weekdays` and the text in `memoryPrompt`, and adjust the date format.
+5. **Weather** (`code/weather.go`): translate the tool description, errors, `weatherQuestion` and `wmo`, and change the geocoding `language`. For Fahrenheit or mph, set Open-Meteo's `temperature_unit` and `wind_speed_unit`, and rename the JSON fields that carry the unit (`temp_c`, `viento_km_h`…), because Claude reads them.
+6. **Voice** (`terraform.tfvars`): set `polly_voice` to a voice in the new language, `polly_engine` to an engine it supports, and `alexa_voice` to a fallback that Alexa supports for that language. Also review `timezone` and the location settings.
+7. **Tests**: update the expected texts in `code/*_test.go`, run `make test`, then `make apply` and `make deploy`. Build the model in the console and try it on a device.
+
+To serve several languages from one deployment, group these texts and voices by language and choose them from `request.locale` (e.g. `es-MX` → `es`), with a default for unknown locales.
+
 ## Memory
 
 Each question/answer is stored in DynamoDB (`alfred-memory`, key `user` + `ts`) with a 7-day TTL (`expires_at`). On every question, up to 20 Q/A pairs from previous sessions of the same Alexa user are added to the system prompt; the current session travels in the session attributes. Memory errors are logged and never fail a response.
