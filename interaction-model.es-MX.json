@@ -507,7 +507,11 @@
             "siga",
             "sigue buscando",
             "sí por favor",
-            "claro que sí"
+            "claro que sí",
+            "ya",
+            "ok",
+            "okey",
+            "bueno"
           ]
         },
         {
@@ -542,7 +546,6 @@
             "detente",
             "silencio",
             "cállate",
-            "ya",
             "ya está",
             "basta",
             "alto",
