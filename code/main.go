@@ -202,8 +202,11 @@ func getClient(ctx context.Context) (anthropic.Client, error) {
 	})
 }
 
-func systemPrompt(memory string) string {
-	s := system + "\nFecha y hora UTC actual: " + time.Now().UTC().Format(time.RFC3339) + "."
+// systemPrompt gives the time in the user's zone: in UTC, evenings in the
+// Americas are already tomorrow.
+func systemPrompt(memory string, now time.Time) string {
+	now = now.In(userTZ)
+	s := system + "\nFecha y hora local del usuario: " + weekdays[now.Weekday()] + " " + now.Format(time.RFC3339) + "."
 	if defaultCity != "" {
 		s += "\nEl usuario vive en " + defaultCity + ". Si pregunta por el clima sin decir el lugar, " +
 			"usa get_weather sin city (su ciudad) sin preguntarle."
@@ -248,7 +251,7 @@ func runToolLoop(
 	params := anthropic.MessageNewParams{
 		Model:        anthropic.Model(model),
 		MaxTokens:    250,
-		System:       []anthropic.TextBlockParam{{Text: systemPrompt(memory)}},
+		System:       []anthropic.TextBlockParam{{Text: systemPrompt(memory, time.Now())}},
 		Thinking:     anthropic.ThinkingConfigParamUnion{OfDisabled: &anthropic.ThinkingConfigDisabledParam{}},
 		OutputConfig: anthropic.OutputConfigParam{Effort: anthropic.OutputConfigEffortLow},
 		Tools:        tools,

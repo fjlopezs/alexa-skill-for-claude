@@ -123,3 +123,14 @@ func TestMemoryDisabledWithoutTable(t *testing.T) {
 		t.Fatal("recall must be empty")
 	}
 }
+
+func TestSystemPromptUsesLocalDate(t *testing.T) {
+	old := userTZ
+	userTZ = loadTZ("America/Santiago")
+	defer func() { userTZ = old }()
+	// 23:17 on Friday the 25th in Santiago, already Saturday in UTC.
+	got := systemPrompt("", time.Date(2026, 12, 26, 2, 17, 0, 0, time.UTC))
+	if !strings.Contains(got, "viernes 2026-12-25T23:17:00-03:00") {
+		t.Errorf("prompt lacks the local date: %s", got)
+	}
+}

@@ -31,7 +31,7 @@ Personal Alexa custom skill (invocation: "asistente alfred") that answers questi
 | `DEFAULT_CITY` | City used for weather when none is said |
 | `LOCATION_CITY`, `LOCATION_REGION`, `LOCATION_COUNTRY` | Approximate location to localize web search (optional) |
 | `MEMORY_TABLE` | DynamoDB table for conversation memory (unset disables it) |
-| `TIMEZONE` | User's timezone, used to date past conversations |
+| `TIMEZONE` | User's timezone, used for the current date and to date past conversations |
 | `POLLY_VOICE` | Amazon Polly voice ID, e.g. `Andres` or `Pedro` (unset uses only `ALEXA_VOICE`) |
 | `POLLY_ENGINE` | Polly engine, must support the voice (default `generative`) |
 | `ALEXA_VOICE` | Voice built into Alexa, used as fallback (default `Miguel`) |

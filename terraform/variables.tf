@@ -57,7 +57,7 @@ variable "memory_table" {
 }
 
 variable "timezone" {
-  description = "User's timezone, used to date past conversations"
+  description = "User's timezone, used for the current date and to date past conversations"
   type        = string
   default     = "America/Santiago"
 }
