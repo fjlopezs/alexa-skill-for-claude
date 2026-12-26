@@ -497,6 +497,34 @@
           ]
         },
         {
+          "name": "AMAZON.YesIntent",
+          "samples": [
+            "continúa",
+            "continúe",
+            "sí continúa",
+            "sí continúe",
+            "sigue",
+            "siga",
+            "sigue buscando",
+            "sí por favor",
+            "claro que sí",
+            "ya",
+            "ok",
+            "okey",
+            "bueno"
+          ]
+        },
+        {
+          "name": "AMAZON.NoIntent",
+          "samples": [
+            "no continúes",
+            "no continúe",
+            "déjalo",
+            "olvídalo",
+            "no importa"
+          ]
+        },
+        {
           "name": "AMAZON.CancelIntent",
           "samples": []
         },
@@ -518,7 +546,6 @@
             "detente",
             "silencio",
             "cállate",
-            "ya",
             "ya está",
             "basta",
             "alto",

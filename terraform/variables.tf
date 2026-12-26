@@ -23,6 +23,17 @@ variable "claude_model" {
   default = "claude-haiku-5-5"
 }
 
+variable "claude_effort" {
+  description = "How much Claude may think; higher levels are slower, so Alfred asks for more time more often"
+  type        = string
+  default     = "low"
+
+  validation {
+    condition     = contains(["low", "medium", "high", "xhigh", "max"], var.claude_effort)
+    error_message = "claude_effort must be low, medium, high, xhigh or max."
+  }
+}
+
 # SecureString created by hand; not managed here so the key never lands in state.
 variable "api_key_param" {
   type    = string

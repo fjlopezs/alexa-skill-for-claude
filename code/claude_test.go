@@ -119,6 +119,26 @@ func TestRunToolLoopSendsToolResult(t *testing.T) {
 	}
 }
 
+func TestRunToolLoopKeepsThinking(t *testing.T) {
+	old := defaultCity
+	defaultCity = ""
+	t.Cleanup(func() { defaultCity = old })
+
+	const thinking = `"content":[{"type":"thinking","thinking":"","signature":"sig1"},`
+	c, bodies := fakeClaude(t, strings.Replace(toolUseResp, `"content":[`, thinking, 1), finalResp)
+	if _, err := runToolLoop(t.Context(), c, toMessages(nil, "va a llover"), ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"thinking":{"type":"adaptive"}`, `"effort":"` + effort + `"`} {
+		if !strings.Contains((*bodies)[0], want) {
+			t.Errorf("request lacks %s: %s", want, (*bodies)[0])
+		}
+	}
+	if !strings.Contains((*bodies)[1], `"signature":"sig1"`) {
+		t.Errorf("thinking block not sent back: %s", (*bodies)[1])
+	}
+}
+
 func TestRunToolLoopStopsAtMaxCalls(t *testing.T) {
 	old := defaultCity
 	defaultCity = ""

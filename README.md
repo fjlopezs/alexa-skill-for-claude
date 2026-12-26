@@ -26,6 +26,7 @@ Personal Alexa custom skill (invocation: "asistente alfred") that answers questi
 | Variable | Purpose |
 |---|---|
 | `CLAUDE_MODEL` | Model ID (default `claude-haiku-5-5`) |
+| `CLAUDE_EFFORT` | How much Claude may think before answering (default `low`; higher levels are slower, so Alfred asks for more time more often) |
 | `API_KEY_PARAM` | SSM SecureString holding the Anthropic API key |
 | `ALEXA_SKILL_ID` | Rejects requests from other skills |
 | `DEFAULT_CITY` | City used for weather when none is said |
@@ -49,13 +50,17 @@ Alfred speaks only Spanish today, and each deployment serves one language: the c
 
 1. **Interaction model**: add the locale to the skill in the Alexa developer console, copy `interaction-model.es-MX.json` to `interaction-model.<locale>.json`, and rewrite the invocation name, sample utterances and `WeatherDay` values. Write what people actually say instead of translating word for word. Keep the intent names and the `query`, `city` and `day` slots, because the code uses them.
 2. **Question prefixes** (`code/main.go`): Alexa sends only the slot value, so `questionIntents` restores the words before it ("qué es" → "what is"). Each prefix must match its intent's samples. If you add or remove question intents, update the map too.
-3. **Prompt and phrases** (`code/main.go`): translate `system`, `systemPrompt`, `thinkingPhrases` and the fixed replies passed to `speak`, `respond` and `answerText`. State the answer language explicitly in `system`.
+3. **Prompt and phrases** (`code/main.go`): translate `system`, `systemPrompt`, `thinkingPhrases` and the fixed replies in `speak`, `respond`, `errorPhrase`, `answerText` and `code/later.go`. State the answer language explicitly in `system`.
 4. **Memory** (`code/memory.go`): translate `weekdays` and the text in `memoryPrompt`, and adjust the date format.
 5. **Weather** (`code/weather.go`): translate the tool description, errors, `weatherQuestion` and `wmo`, and change the geocoding `language`. For Fahrenheit or mph, set Open-Meteo's `temperature_unit` and `wind_speed_unit`, and rename the JSON fields that carry the unit (`temp_c`, `viento_km_h`…), because Claude reads them.
 6. **Voice** (`terraform.tfvars`): set `polly_voice` to a voice in the new language, `polly_engine` to an engine it supports, and `alexa_voice` to a fallback that Alexa supports for that language. Also review `timezone` and the location settings.
 7. **Tests**: update the expected texts in `code/*_test.go`, run `make test`, then `make apply` and `make deploy`. Build the model in the console and try it on a device.
 
 To serve several languages from one deployment, group these texts and voices by language and choose them from `request.locale` (e.g. `es-MX` → `es`), with a default for unknown locales.
+
+## Slow answers
+
+Alexa waits about 8 seconds, and that can't be extended. If Claude hasn't answered after 5 seconds, the Lambda invokes itself in the background and Alfred asks "Necesito un poco más de tiempo, señor. ¿Continúo?". The background run starts the question over with up to 25 seconds and leaves the answer in the DynamoDB table for an hour. "Sí" (`AMAZON.YesIntent`) delivers it, "no" or a new question discards it. This needs `MEMORY_TABLE`; without it, Alfred apologizes when time runs out.
 
 ## Memory
 

@@ -70,6 +70,7 @@ var tools = []anthropic.ToolUnionParam{
 
 var (
 	model       = envOr("CLAUDE_MODEL", "claude-haiku-5-5")
+	effort      = envOr("CLAUDE_EFFORT", "low") // how much Claude may think
 	skillID     = os.Getenv("ALEXA_SKILL_ID")
 	apiKeyParam = envOr("API_KEY_PARAM", "/alfred/anthropic-api-key")
 
@@ -98,7 +99,8 @@ type Turn struct {
 }
 
 type Attributes struct {
-	History []Turn `json:"history,omitempty"`
+	History []Turn   `json:"history,omitempty"`
+	Pending *Pending `json:"pending,omitempty"`
 }
 
 type User struct {
@@ -106,6 +108,7 @@ type User struct {
 }
 
 type Request struct {
+	Job     *Job `json:"job,omitempty"` // set only by startJob, never by Alexa
 	Session struct {
 		SessionID   string `json:"sessionId"`
 		User        User   `json:"user"`
@@ -193,10 +196,10 @@ func getClient(ctx context.Context) (anthropic.Client, error) {
 		if err != nil {
 			return anthropic.Client{}, err
 		}
-		// Alexa waits ~8s for the skill; fail fast instead of retrying.
+		// Callers set shorter deadlines; fail fast instead of retrying.
 		return anthropic.NewClient(
 			option.WithAPIKey(*out.Parameter.Value),
-			option.WithRequestTimeout(7*time.Second),
+			option.WithRequestTimeout(jobTimeout),
 			option.WithMaxRetries(0),
 		), nil
 	})
@@ -250,10 +253,10 @@ func runToolLoop(
 ) (*anthropic.Message, error) {
 	params := anthropic.MessageNewParams{
 		Model:        anthropic.Model(model),
-		MaxTokens:    250,
+		MaxTokens:    8000, // includes thinking; time runs out first, and the prompt keeps answers short
 		System:       []anthropic.TextBlockParam{{Text: systemPrompt(memory, time.Now())}},
-		Thinking:     anthropic.ThinkingConfigParamUnion{OfDisabled: &anthropic.ThinkingConfigDisabledParam{}},
-		OutputConfig: anthropic.OutputConfigParam{Effort: anthropic.OutputConfigEffortLow},
+		Thinking:     anthropic.ThinkingConfigParamUnion{OfAdaptive: &anthropic.ThinkingConfigAdaptiveParam{}},
+		OutputConfig: anthropic.OutputConfigParam{Effort: anthropic.OutputConfigEffort(effort)},
 		Tools:        tools,
 		Messages:     msgs,
 	}
@@ -410,33 +413,61 @@ func sendProgressive(ctx context.Context, ev Request) <-chan struct{} {
 
 func handleQuestion(ctx context.Context, ev Request, q string, attrs Attributes) Response {
 	log.Printf("question: %q", q)
+	attrs.Pending = nil // a new question replaces the one in the background
 	ctx, cancel := context.WithTimeout(ctx, answerBudget)
 	defer cancel()
 	progressive := sendProgressive(ctx, ev)
 	defer func() { <-progressive }() // final response must not overtake the filler
-	user := ev.Session.User.UserID
-	if user == "" {
-		user = ev.Context.System.User.UserID
+	user := userID(ev)
+	askCtx, stop := ctx, context.CancelFunc(func() {})
+	if canDefer() {
+		askCtx, stop = context.WithTimeout(ctx, claudeBudget)
 	}
-	answer, err := askClaude(ctx, q, attrs.History, recall(ctx, user, ev.Session.SessionID))
+	defer stop()
+	answer, err := askClaude(askCtx, q, attrs.History, recall(askCtx, user, ev.Session.SessionID))
 	if err != nil {
-		var apierr *anthropic.Error
-		switch {
-		case errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "Timeout"):
-			log.Printf("timeout: %v", err)
-			return speak(ctx, "Disculpe, tardé demasiado pensando. ¿Puede repetir la pregunta de forma más corta?", false, attrs)
-		case errors.As(err, &apierr) && apierr.StatusCode == 429:
-			return speak(ctx, "Estoy recibiendo demasiadas peticiones. Inténtelo en un momento.", false, attrs)
-		case errors.As(err, &apierr):
-			log.Printf("Claude API error %d (request %s): %v", apierr.StatusCode, apierr.RequestID, err)
-			return speak(ctx, "Hubo un problema al consultar a Claude.", false, attrs)
-		default:
-			log.Printf("Claude error: %v", err)
-			return speak(ctx, "No pude conectarme con Claude.", false, attrs)
+		if isTimeout(err) && canDefer() {
+			p, jobErr := startJob(ctx, user, ev.Session.SessionID, q, attrs.History)
+			if jobErr == nil {
+				log.Print("continuing in the background")
+				return askToContinue(ctx, p, attrs.History)
+			}
+			log.Printf("start job: %v", jobErr)
 		}
+		return speak(ctx, errorPhrase(err), false, attrs)
 	}
+	return deliver(ctx, ev, q, answer, attrs)
+}
+
+func userID(ev Request) string {
+	if id := ev.Session.User.UserID; id != "" {
+		return id
+	}
+	return ev.Context.System.User.UserID
+}
+
+// errorPhrase logs a failed question and returns what Alfred says about it.
+func errorPhrase(err error) string {
+	var apierr *anthropic.Error
+	switch {
+	case isTimeout(err):
+		log.Printf("timeout: %v", err)
+		return "Disculpe, tardé demasiado pensando. ¿Puede repetir la pregunta de forma más corta?"
+	case errors.As(err, &apierr) && apierr.StatusCode == 429:
+		return "Estoy recibiendo demasiadas peticiones. Inténtelo en un momento."
+	case errors.As(err, &apierr):
+		log.Printf("Claude API error %d (request %s): %v", apierr.StatusCode, apierr.RequestID, err)
+		return "Hubo un problema al consultar a Claude."
+	default:
+		log.Printf("Claude error: %v", err)
+		return "No pude conectarme con Claude."
+	}
+}
+
+// deliver speaks the answer and adds it to the session history and memory.
+func deliver(ctx context.Context, ev Request, q, answer string, attrs Attributes) Response {
 	var saved sync.WaitGroup
-	saved.Go(func() { remember(ctx, user, ev.Session.SessionID, q, answer) })
+	saved.Go(func() { remember(ctx, userID(ev), ev.Session.SessionID, q, answer) })
 	defer saved.Wait()
 	h := append(attrs.History, Turn{"user", q}, Turn{"assistant", answer})
 	if len(h) > 2*maxTurns {
@@ -446,6 +477,10 @@ func handleQuestion(ctx context.Context, ev Request, q string, attrs Attributes)
 }
 
 func handler(ctx context.Context, ev Request) (Response, error) {
+	if ev.Job != nil {
+		runJob(ctx, *ev.Job)
+		return Response{}, nil // an error would make Lambda retry
+	}
 	appID := ev.Session.Application.ApplicationID
 	if appID == "" {
 		appID = ev.Context.System.Application.ApplicationID
@@ -492,6 +527,14 @@ func handler(ctx context.Context, ev Request) (Response, error) {
 		// Carrier said alone ("pregunta", "alfred"): wait for the question
 		// instead of letting a slot-less intent like WeatherIntent win.
 		return speak(ctx, "Dígame, señor.", false, attrs), nil
+	case "AMAZON.YesIntent":
+		return continueQuestion(ctx, ev, attrs), nil
+	case "AMAZON.NoIntent":
+		if attrs.Pending != nil {
+			attrs.Pending = nil
+			return speak(ctx, "De acuerdo, señor.", false, attrs), nil
+		}
+		return speak(ctx, "Hasta luego, señor.", true, Attributes{}), nil
 	case "AMAZON.StopIntent", "AMAZON.CancelIntent", "AMAZON.NavigateHomeIntent":
 		return speak(ctx, "Hasta luego, señor.", true, Attributes{}), nil
 	case "AMAZON.HelpIntent":
@@ -504,7 +547,7 @@ func handler(ctx context.Context, ev Request) (Response, error) {
 
 // warmUp builds the AWS config and clients during Lambda INIT, which overlaps
 // with the cheap LaunchRequest, so the first question doesn't pay for SSM and
-// config loading. Failures are only logged: getClient/getDDB/getSpeech retry on demand.
+// config loading. Failures are only logged: the getters retry on demand.
 func warmUp() {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
@@ -514,6 +557,9 @@ func warmUp() {
 	}
 	if _, err := getDDB(ctx); err != nil {
 		log.Printf("warm up dynamodb: %v", err)
+	}
+	if _, err := getLambda(ctx); err != nil {
+		log.Printf("warm up lambda client: %v", err)
 	}
 	if pollyVoice != "" {
 		if _, err := getSpeech(ctx); err != nil {

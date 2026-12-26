@@ -14,3 +14,6 @@ location = {
 polly_voice  = "Andres"
 polly_engine = "generative"
 alexa_voice  = "Miguel"
+
+# Claude (optional): low, medium, high, xhigh or max. Higher is slower.
+claude_effort = "low"
